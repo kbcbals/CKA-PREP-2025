@@ -1,0 +1,252 @@
+
+
+- A GatewayClass named nginx-class is already installed.
+- Create a 'Gateway' named 'web-gateway' with hostname 'gateway.web.k8s.local' ( maintains exisiting TLS 
+and listener configuration from the existing Ingress resource named 'web' ).
+- Create a HTTPRoute resource named 'web-route' with hostname 'gateway.web.k8s.local' (maintains the 
+existing routing rules from the current Ingress resource named web).
+
+---------------------------------------
+root@controlplane:~$ 
+kubectl describe ingress web
+kubectl describe secret web-tls
+
+Name:             web
+Labels:           <none>
+Namespace:        default
+Address:          
+Ingress Class:    <none>
+Default backend:  <default>
+TLS:
+  web-tls terminates gateway.web.k8s.local
+Rules:
+  Host                   Path  Backends
+  ----                   ----  --------
+  gateway.web.k8s.local  
+                         /   web-service:80 (192.168.1.107:80,192.168.1.172:80)
+Annotations:             nginx.ingress.kubernetes.io/rewrite-target: /
+Events:                  <none>
+Name:         web-tls
+Namespace:    default
+Labels:       <none>
+Annotations:  <none>
+
+Type:  kubernetes.io/tls
+
+Data
+====
+tls.crt:  1184 bytes
+tls.key:  1708 bytes
+---------------------------------------
+
+
+
+solution:
+
+gw.yaml:
+-------
+
+<search term> : certificateRefs
+https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+
+cat <<'EOF' > gw.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web-gateway
+spec:
+  gatewayClassName: nginx-class
+  listeners:
+  - name: https
+    protocol: HTTPS
+    hostname: "gateway.web.k8s.local"
+    port: 443
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - name: web-tls
+EOF
+
+
+
+route.yaml:
+----------
+<search term> : acme.io, pick up the HTTP Route
+link: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+
+cat <<'EOF' > http.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-route
+spec:
+  parentRefs:
+  - name: web-gateway
+  hostnames:
+  - "gateway.web.k8s.local"
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: web-service
+      port: 80
+EOF
+
+
+
+
+
+
+-------------------------------------------------------------------------------------------------
+root@controlplane:~$ k get ingress,secret
+NAME                            CLASS    HOSTS                   ADDRESS   PORTS     AGE
+ingress.networking.k8s.io/web   <none>   gateway.web.k8s.local             80, 443   27m
+
+NAME             TYPE                DATA   AGE
+secret/web-tls   kubernetes.io/tls   2      27m
+root@controlplane:~$ 
+
+-------------------------------------
+k get deploy,ingress,secret,svc,GatewayClass
+
+root@controlplane:~$ k get deploy,ingress,secret,svc,GatewayClass
+NAME                             READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/web-deployment   2/2     2            2           11m
+
+NAME                            CLASS    HOSTS                   ADDRESS   PORTS     AGE
+ingress.networking.k8s.io/web   <none>   gateway.web.k8s.local             80, 443   11m
+
+NAME             TYPE                DATA   AGE
+secret/web-tls   kubernetes.io/tls   2      11m
+
+NAME                  TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)   AGE
+service/kubernetes    ClusterIP   10.96.0.1     <none>        443/TCP   5d6h
+service/web-service   ClusterIP   10.98.58.91   <none>        80/TCP    11m
+
+NAME                                                 CONTROLLER                             ACCEPTED   AGE
+gatewayclass.gateway.networking.k8s.io/nginx-class   example.net/nginx-gateway-controller   Unknown    11m
+
+
+-------------------------------------
+root@controlplane:~$ kubectl get secret web-tls -o yaml
+apiVersion: v1
+data:
+  tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURQVENDQWlXZ0F3SUJBZ0lVSy9TR3pramxLcXFCeThTcU1nb0tiQ3VqQ0RFd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0xqRWVNQndHQTFVRUF3d1ZaMkYwWlhkaGVTNTNaV0l1YXpoekxteHZZMkZzTVF3d0NnWURWUVFLREFOMwpaV0l3SGhjTk1qWXhNak13TWpFek5UVTVXaGNOTWpjeE1qTXdNakV6TlRVNVdqQXVNUjR3SEFZRFZRUUREQlZuCllYUmxkMkY1TG5kbFlpNXJPSE11Ykc5allXd3hEREFLQmdOVkJBb01BM2RsWWpDQ0FTSXdEUVlKS29aSWh2Y04KQVFFQkJRQURnZ0VQQURDQ0FRb0NnZ0VCQUsvVWN2eUIzUjBHRFROWkNJZC9IdkY1VkdZSytCZm1Td2Z2UzFRYgplend3a25uaFlFTFBrNW1mODFFRjJQN2xyMThKaGpjYUZpdlF6Y214T2wzVHQwUDJBeG5PYUpxRDJJMFhpWEF5Cmh3cC80ZVNPaWxtaHFkQTZHMVJIRTFYSXJLYlhwVHpEMng4MEhLK2EyTGtSSGpLbEtTQ3lkK1AvTytJK1E5L0MKZmo0S3RVS0VHMjBTRGJJRTQxNHhSaWhPUit2dy9saVlsdG1uZTQ3Zk9CdUNpcUQvK2RmTFhnRkl2dEFMeWxhSgpDclY4Z0xVZ00xWUtoTGd6YS9PZmYxQkRJb1c4Y0tQQjIzUmhZNk1mNE9hMTUwbHpER01EL25xMUZ4bXdrT3djCjk5aVV1VlBoQ3I0amxjTHlqUUl2eUprNURsVzVmQ0xvUlMvWEh6N2tma0hEUGdFQ0F3RUFBYU5UTUZFd0hRWUQKVlIwT0JCWUVGSDBtN2Z5MUZlMHVkMGlyVWxPSTJ4NjUvV0RoTUI4R0ExVWRJd1FZTUJhQUZIMG03ZnkxRmUwdQpkMGlyVWxPSTJ4NjUvV0RoTUE4R0ExVWRFd0VCL3dRRk1BTUJBZjh3RFFZSktvWklodmNOQVFFTEJRQURnZ0VCCkFHdG1KNzlNdVlYc3FvTEtDUm1QaWhTbVpHNUdqVlZEdFhSUm9qdzdDeEIrbnZ6cDlOSlRmeWJ4RjllVm1wTlEKaXBaTUJWQzFkaG4rMXJJNDNwZzNzOW9KTmJ2K2F0b21tVTcxYkk5R1Q2TTdlVHpLSTJ1VFZGeGNNc0hjTnp2TApOR2w5K0xLNzQ2Rk5YRG1IUUEwWmI3TnJHZWJZeHdrM3Q3SjRCZ1pMcTZpdWtrSGw5OTUyeUsrUzJSRk03RFUrCmlRQnd1ZUQ0ZEhKMFRQaFFGMTYydi9mSmtaSmFuU0JWQURXYUI3TlpoSVAwQytwMitXYkRwSVc5eEZTMW8vYjkKanZKTGRCcGN1dzFpSjRPcnFqWFZBWVlXTkhEMml6T0xaeEJ5U1gvaWxOclZidkVqeDgzUzVkcFZZOUc5ZFhNWgpxQnhUZGd5ZUpXdjN0R3J5d2xFZTA4az0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+  tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JSUV2d0lCQURBTkJna3Foa2lHOXcwQkFRRUZBQVNDQktrd2dnU2xBZ0VBQW9JQkFRQ3YxSEw4Z2QwZEJnMHoKV1FpSGZ4N3hlVlJtQ3ZnWDVrc0g3MHRVRzNzOE1KSjU0V0JDejVPWm4vTlJCZGorNWE5ZkNZWTNHaFlyME0zSgpzVHBkMDdkRDlnTVp6bWlhZzlpTkY0bHdNb2NLZitIa2pvcFpvYW5RT2h0VVJ4TlZ5S3ltMTZVOHc5c2ZOQnl2Cm10aTVFUjR5cFNrZ3NuZmovenZpUGtQZnduNCtDclZDaEJ0dEVnMnlCT05lTVVZb1RrZnI4UDVZbUpiWnAzdU8KM3pnYmdvcWcvL25YeTE0QlNMN1FDOHBXaVFxMWZJQzFJRE5XQ29TNE0ydnpuMzlRUXlLRnZIQ2p3ZHQwWVdPagpIK0RtdGVkSmN3eGpBLzU2dFJjWnNKRHNIUGZZbExsVDRRcStJNVhDOG8wQ0w4aVpPUTVWdVh3aTZFVXYxeDgrCjVINUJ3ejRCQWdNQkFBRUNnZ0VBQWlFVTIrTXdNK2psK2NaVkhMdnd1bHlkWmFkeUdlcjlZMTBWMk5ERTRTV1cKN29Bb3orSk8zNlJBMkcwMVU1L2hLK25UL09DVlhtWTJ5YithVFBiU2dER1BWODJJdFg5TmZPYnBNSWxDR3FIUwpFTmdiaTRxU1FYM2twUlIvd3RFTmF5OVBGbEZxV3NKQkt5eTVQV044VGNGemdpeDdHSEVYcnUyUldaa3p1V2xYClhtK3UraHBaUk8zWGl2c1RmT01Md0ltOE9KclFzSVlqMmhpc0RXcUVzYSsvMFlwdU42U3hKM2lKUzhuTkpJT0cKS2pteXBzSXVFSThYQUYyeGx1cGdBRVI2T2RmcjBodkU2QnlaNEI0cUxEUDk3NkdnVDRROEJ5YWgvWjhib3puWgpBVHVGZkZPUU5NVEVsemordmZMbGtrWXR3YzN2UE1qVElRM2tLL2pkV1FLQmdRRHJJR1dOSGZuM0twQTY4ajV2ClZyc3ovR05mQXQxWDJLTDQvSjBHVFRqeVhMVVg3Y2M1YlYzVjNCSjNjNzJ2OWtIdlAxYVV0MTNVMmlWRmtoOG0KZERZaEhySDFMeWdreCtHdE8zdWhOUzNiQVZmUmswenBueXBVVmFFb1g2RGt1V0xMNWJoTnhOL0ttSUZXZkRGUQpoaUNzclBWRHFJQ1RaY3dBN21aNkwrUkV5UUtCZ1FDL2NISmZId3dJYUY5V1E0SWNZb1RNczRUVVZCRUpHeDdDClNJc2d6VlpYVXQza2NRTWgyam9WOEh3emlEM1pWYndhYm9pZS95MXpHMVdLSEJYMEdnazkvL0pBVWxINEpXUzcKa0dkb2QrWTV1ZUZkTkwyQzQ0TFg3bUxUN0V2dG1KRWgzTXJYRWdHZHFDd2x5d2xvVTduU1RWdW9TMmpGQ0ZIZQpyNlRhWVoxamVRS0JnUURKY1JRUDl1SzFrODNGOHN6eTdzZXNIa3UwbHV1ejIzS2xCeWd3d2ZCTUZJbENXd0VZCmZrNnFic1dUZWFIR0k2RVJySjR0QTN4c1pBa1N0Y0hpWENZVDhneGRGMjI1TlZadjZFcGZMd1IrWVlRdmxaZUwKZ0VYdnd2MHpiZHFXbXcyOXlxNUFVcSs1RHplZ05QNjdFbTdrQWJxUG9NbW5mc3RzOE5MelZCeXBvUUtCZ1FDbAphTkZKb3hmUWcrNHNLUFJZOWo3c2FBaFROYmZxZUVaaGRERFNUTmxYWmtCWFM5WjYvNFhFd3g5dG4wQmhjeFN1CmVlY09Da29JOVFzNTQvNk1CWnNLdVFWbDBqc0UvN3BEM2dlYldrM1FmdTFjalY5Wm9wN0JXRGFJQ2RtcEYzUC8KSURrYkQzSForUjc4SUt5bU9nR0sxbEJsMzVKTS9GMVEzYzdBNmlzRmNRS0JnUURPTFp2S21yZ1E2bnZ2VG9QZQpYZmVqa2gweW5SdExXSjh4QTRZK09BdEVtUGxKU09SQkF1OWN1cjducHBjYjRrdVF4bytGL1gvYi9HT0dEbjNSCnRPUVNXaFNDWUxIa0hEeGFFOGJFSENVdXlUVDE4aE0zdjJYeENRQVdIdTNaNmtKRzRkeHRIYWJKSGtaeEszNzAKUEpFbU94RkFFVkRIUU10Z25IZUE3eEs1K1E9PQotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0tCg==
+kind: Secret
+metadata:
+  creationTimestamp: "2026-12-30T21:36:00Z"
+  name: web-tls
+  namespace: default
+  resourceVersion: "9104"
+  uid: c0b357e9-f336-4420-99c3-eb2b50680e69
+type: kubernetes.io/tls
+root@controlplane:~$ 
+-------------------------------------
+
+
+root@controlplane:~$ k get deploy web-deployment -o yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "1"
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"name":"web-deployment","namespace":"default"},"spec":{"replicas":2,"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"image":"nginx","name":"web","ports":[{"containerPort":80}]}]}}}}
+  creationTimestamp: "2026-12-30T21:35:58Z"
+  generation: 1
+  name: web-deployment
+  namespace: default
+  resourceVersion: "9160"
+  uid: 8ac6555f-3445-4ca0-9197-510ed5a3876f
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 2
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: web
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - image: nginx
+        imagePullPolicy: Always
+        name: web
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+status:
+  availableReplicas: 2
+  conditions:
+  - lastTransitionTime: "2026-12-30T21:36:16Z"
+    lastUpdateTime: "2026-12-30T21:36:16Z"
+    message: Deployment has minimum availability.
+    reason: MinimumReplicasAvailable
+    status: "True"
+    type: Available
+  - lastTransitionTime: "2026-12-30T21:35:58Z"
+    lastUpdateTime: "2026-12-30T21:36:16Z"
+    message: ReplicaSet "web-deployment-65d86b697c" has successfully progressed.
+    reason: NewReplicaSetAvailable
+    status: "True"
+    type: Progressing
+  observedGeneration: 1
+  readyReplicas: 2
+  replicas: 2
+  terminatingReplicas: 0
+  updatedReplicas: 2
+root@controlplane:~$ 
+
+----------------------
+
+root@controlplane:~$ k get svc web-service -o yaml
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"name":"web-service","namespace":"default"},"spec":{"ports":[{"name":"http","port":80,"targetPort":80}],"selector":{"app":"web"}}}
+  creationTimestamp: "2026-12-30T21:35:59Z"
+  name: web-service
+  namespace: default
+  resourceVersion: "9091"
+  uid: 6aff7371-93a3-4a5b-a11c-f3397b7b0dd8
+spec:
+  clusterIP: 10.98.58.91
+  clusterIPs:
+  - 10.98.58.91
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: http
+    port: 80
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app: web
+  sessionAffinity: None
+  type: ClusterIP
+status:
+  loadBalancer: {}
+root@controlplan
+-------------------------------------------------------------------------------------------------

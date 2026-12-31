@@ -1,0 +1,41 @@
+Question:
+
+
+
+
+Doc:
+https://kubernetes.io/docs/home/ 
+search term: kubectl expose
+
+Expose a deployment via service
+kubectl expose deployment echo -n echo-sound --name echo-service --type="NodePort" --port 8080 --target-port=8080
+
+
+
+
+
+Doc:
+https://kubernetes.io/docs/home/ 
+Concepts >>  Services, Load Balancing, and Networking >> Ingress
+search term: minimal-ingress
+
+cat << 'EOF' >> ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: echo
+  namespace: echo-sound
+spec:
+  rules:
+  - host: "example.org"
+    http:
+      paths:
+      - pathType: Prefix
+        path: "/echo"
+        backend:
+          service:
+            name: echo-service
+            port:
+              number: 8080
+EOF
+
